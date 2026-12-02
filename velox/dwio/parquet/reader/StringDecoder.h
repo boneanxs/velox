@@ -90,8 +90,15 @@ class StringDecoder {
         // We are at a non-null value on a row to visit.
         using T = typename Visitor::DataType;
         if constexpr (kIsDecimalValueType<T>) {
-          toSkip = visitor.process(
-              decimalFromBigEndian<T>(readFixedString()), atEnd);
+          if (fixedLength_ > 0) {
+            toSkip = visitor.process(
+                decimalFromBigEndian<T>(readFixedString()), atEnd);
+          } else {
+            const auto value = readString();
+            VELOX_CHECK_GT(
+                value.size(), 0, "Parquet decimal byte array is empty");
+            toSkip = visitor.process(decimalFromBigEndian<T>(value), atEnd);
+          }
         } else {
           toSkip = visitor.process(
               fixedLength_ > 0 ? readFixedString() : readString(), atEnd);

@@ -963,8 +963,8 @@ void PageReader::makeDecoder() {
     case Encoding::DELTA_BYTE_ARRAY: {
       // Decimals are supported as FIXED_LEN_BYTE_ARRAY only. Other types are
       // read as strings from BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY.
-      // TODO: Support BYTE_ARRAY decimals, which also need PLAIN and
-      // dictionary page support.
+      // TODO: Support DELTA_BYTE_ARRAY and dictionary pages for BYTE_ARRAY
+      // decimals.
       const bool isSupported =
           parquetType == thrift::Type::FIXED_LEN_BYTE_ARRAY ||
           (parquetType == thrift::Type::BYTE_ARRAY &&
