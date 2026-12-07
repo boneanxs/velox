@@ -458,13 +458,26 @@ PrestoQueryRunner::executeAndReturnVector(const core::PlanNodePtr& plan) {
         writeToFile(filePath, input, writerPool.get());
       }
 
-      // Run the query. If successful, delete the table.
-      auto result = execute(*sql);
+      std::optional<std::vector<velox::RowVectorPtr>> result;
+      try {
+        result = execute(*sql);
+      } catch (const VeloxRuntimeError& e) {
+        if (e.message() !=
+            "Presto query failed: 65536 MAP comparison not supported for "
+            "null value elements") {
+          throw;
+        }
+        LOG(WARNING) << "Skipping reference comparison: " << e.message();
+      }
       for (const auto& [tableName, _] : inputMap) {
         cleanUp(tableName);
       }
 
-      return std::make_pair(result, ReferenceQueryErrorCode::kSuccess);
+      if (!result.has_value()) {
+        return {
+            std::nullopt, ReferenceQueryErrorCode::kReferenceQueryUnsupported};
+      }
+      return {std::move(result), ReferenceQueryErrorCode::kSuccess};
     } catch (const VeloxRuntimeError& e) {
       // Throw if connection to Presto server is unsuccessful.
       if (e.message().find("Couldn't connect to server") != std::string::npos) {
