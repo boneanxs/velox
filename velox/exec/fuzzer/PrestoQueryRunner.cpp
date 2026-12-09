@@ -57,6 +57,13 @@ using namespace facebook::velox;
 namespace facebook::velox::exec::test {
 namespace {
 
+// Presto fails when Type.equalTo compares nested nulls, including in the
+// streaming aggregation used for a correlated IN subquery.
+bool isNestedNullComparisonError(const VeloxRuntimeError& error) {
+  return error.message().find("comparison not supported for") !=
+      std::string::npos;
+}
+
 static size_t
 writeFunction(char* data, size_t size, size_t nmemb, void* userdata) {
   std::string* response = static_cast<std::string*>(userdata);
@@ -458,13 +465,12 @@ PrestoQueryRunner::executeAndReturnVector(const core::PlanNodePtr& plan) {
         writeToFile(filePath, input, writerPool.get());
       }
 
+      // Skip reference comparison when Presto cannot compare nested nulls.
       std::optional<std::vector<velox::RowVectorPtr>> result;
       try {
         result = execute(*sql);
       } catch (const VeloxRuntimeError& e) {
-        if (e.message() !=
-            "Presto query failed: 65536 MAP comparison not supported for "
-            "null value elements") {
+        if (!isNestedNullComparisonError(e)) {
           throw;
         }
         LOG(WARNING) << "Skipping reference comparison: " << e.message();
