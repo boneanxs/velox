@@ -315,6 +315,10 @@ class PageReader {
           int>::type = 0>
   void
   callDecoder(const uint64_t* nulls, bool& nullsFromFastPath, Visitor visitor) {
+    const bool isByteArrayDecimal =
+        type_->parquetType_ == thrift::Type::FIXED_LEN_BYTE_ARRAY ||
+        (type_->parquetType_ == thrift::Type::BYTE_ARRAY &&
+         type_->type()->isDecimal());
     if (nulls) {
       nullsFromFastPath = dwio::common::useFastPath<Visitor, true>(visitor) &&
           (!this->type_->type()->isLongDecimal()) &&
@@ -328,10 +332,7 @@ class PageReader {
       } else if (encoding_ == thrift::Encoding::DELTA_BINARY_PACKED) {
         nullsFromFastPath = false;
         deltaBpDecoder_->readWithVisitor<true>(nulls, visitor);
-      } else if (
-          type_->parquetType_ == thrift::Type::FIXED_LEN_BYTE_ARRAY ||
-          (type_->parquetType_ == thrift::Type::BYTE_ARRAY &&
-           encoding_ == thrift::Encoding::PLAIN && type_->type()->isDecimal())) {
+      } else if (isByteArrayDecimal) {
         nullsFromFastPath = false;
         readByteArrayDecimals<true>(nulls, visitor);
       } else {
@@ -344,10 +345,7 @@ class PageReader {
         dictionaryIdDecoder_->readWithVisitor<false>(nullptr, dictVisitor);
       } else if (encoding_ == thrift::Encoding::DELTA_BINARY_PACKED) {
         deltaBpDecoder_->readWithVisitor<false>(nulls, visitor);
-      } else if (
-          type_->parquetType_ == thrift::Type::FIXED_LEN_BYTE_ARRAY ||
-          (type_->parquetType_ == thrift::Type::BYTE_ARRAY &&
-           encoding_ == thrift::Encoding::PLAIN && type_->type()->isDecimal())) {
+      } else if (isByteArrayDecimal) {
         readByteArrayDecimals<false>(nulls, visitor);
       } else {
         directDecoder_->readWithVisitor<false>(
@@ -359,17 +357,24 @@ class PageReader {
     }
   }
 
-  // Reads decimals from PLAIN byte arrays or DELTA_BYTE_ARRAY fixed-length
-  // byte arrays.
+  // Reads decimals from the byte-array decoder for the current page.
   template <bool hasNulls, typename Visitor>
   void readByteArrayDecimals(const uint64_t* nulls, Visitor visitor) {
     VELOX_DCHECK(type_->type()->isDecimal());
     if constexpr (kIsDecimalValueType<typename Visitor::DataType>) {
-      if (encoding_ == thrift::Encoding::DELTA_BYTE_ARRAY) {
-        deltaByteArrDecoder_->readWithVisitor<hasNulls>(nulls, visitor);
-      } else {
-        VELOX_DCHECK_EQ(encoding_, thrift::Encoding::PLAIN);
-        stringDecoder_->readWithVisitor<hasNulls>(nulls, visitor);
+      switch (encoding_) {
+        case thrift::Encoding::PLAIN:
+          stringDecoder_->readWithVisitor<hasNulls>(nulls, visitor);
+          return;
+        case thrift::Encoding::DELTA_BYTE_ARRAY:
+          deltaByteArrDecoder_->readWithVisitor<hasNulls>(nulls, visitor);
+          return;
+        case thrift::Encoding::DELTA_LENGTH_BYTE_ARRAY:
+          deltaLengthByteArrDecoder_->readWithVisitor<hasNulls>(nulls, visitor);
+          return;
+        default:
+          VELOX_UNREACHABLE(
+              "Unexpected byte array decimal encoding: {}", encoding_);
       }
     } else {
       VELOX_UNREACHABLE();
